@@ -1,0 +1,5 @@
+stm32g4xx_ll_pwr.h:497:22:LL_PWR_DisableUCPDDeadBattery	4	static
+stm32g4xx_hal_msp.c:66:6:HAL_MspInit	16	static
+stm32g4xx_hal_msp.c:94:6:HAL_TIM_Base_MspInit	24	static
+stm32g4xx_hal_msp.c:113:6:HAL_TIM_MspPostInit	40	static
+stm32g4xx_hal_msp.c:148:6:HAL_TIM_Base_MspDeInit	16	static
