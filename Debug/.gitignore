@@ -1,0 +1,8 @@
+/Core/
+/Drivers/
+/Middlewares/
+/USB_Device/
+/makefile
+/objects.list
+/objects.mk
+/sources.mk
