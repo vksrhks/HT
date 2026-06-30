@@ -29,36 +29,17 @@ extern "C" {
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32g4xx_hal.h"
-#include "stm32g4xx_ll_pwr.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#define WAVE_FREQ 30
-#define WAVE_RES 25
-#define DAC_RES 64
-#define INIT_VALUE 47
+#define INIT_VALUE 33
 
-#define TXBUFFERSIZE    	2500
-#define RXBUFFERSIZE    	1160
+#define TXBUFFERSIZE    	1000
+#define RXBUFFERSIZE    	1300
 #define RXRSIZE    	10
-#define AMPLITUTE           (0.85 /2)//0.3//0.45
-#define SINEWAVEFREQ_MIN	30
-#define SINEWAVEFREQ_MAX	250//937.5//1875//937.5 // 234.325 // 468.75 // 937.5 // //
-
-//#define TIME_BASE_FREQ (168000000 / 84 / DAC_RES / 256 / HIGH_RES)
-
-/*PWM Sine Def*/
-#define maxIndex 31250
-#define Resolution 256
-#define DFGprescaler 21
-#define WAVEFORMBUFFERSIZE	256
-#define waveIndexNo WAVEFORMBUFFERSIZE
-#define zeroDutyRatio 162
-#define AMPLITUDE_INIT 55
 
 #define MULTI_DOWN_SIZE 11
 #define CHANNEL_SIZE 100
-#define WAVE_SIZE 4
 
 #define ATT_MAX 100
 #define FEQ_MAX 300
@@ -71,47 +52,62 @@ extern "C" {
 //#define HIGH_RES (256 / DAC_RES)
 #define SET_ADDR 9
 #define RUN_ADDR 2
-#define BASE_ADDR 56//2*SUBSEC
-#define WAVE_ADDR 5
+
+/* EEPROM Validation */
 #define INIT_ADDR 9
 
-#define RUN_NUM 90
+/* --- New Register Mapping (10+) --- */
+#define INIT_TIME       10
+#define AVG_CAP         11
+#define THR_CAP         12
+#define ERR_INTERVAL_TIME 13
+#define CHECK_TIME      14
+#define DELTA_VALUE     15
+#define INTERVAL_TIME   16
+#define DELAY_TIME      17
+
+#define HEAT_PWR1       18
+#define HEAT_TIME1      19
+#define HEAT_PWR2       20
+#define HEAT_TIME2      21
+
+#define DEBUG_MODE      22
+#define INIT_CMD_ADDR   23
+#define OP_MODE         24  // 0: Passive(시퀀스), 1: Active(버튼 수동)
+#define HEATER_CMD_ADDR 25  // 1 쓰면 즉각 히터 동작 (구 Heater_ADDR)
+#define PRE_DELAY_TIME  26  // 수동 동작 전 딜레이 시간 (초 단위)
+
 ///RESISTOR 0  always 0
 #define ZERO_ADDR 0
-#define START_ADDR 10
-#define WAVE1_ADDR 10
-#define WAVE2_ADDR 14
-#define WAVE3_ADDR 18
-#define WAVE4_ADDR 22
-#define WAVE5_ADDR 26
 
-#define WAVE6_ADDR 30
-#define WAVE7_ADDR 34
-#define WAVE8_ADDR 38
-#define WAVE9_ADDR 42
-#define WAVE10_ADDR 46
+typedef enum
+{
+	MODE_PASSIVE = 0,
+	MODE_ACTIVE = 1
+} DFG_STATUS;
 
-#define WAVE11_ADDR 50
-#define WAVE12_ADDR 54
-#define WAVE13_ADDR 58
-#define WAVE14_ADDR 62
-#define WAVE15_ADDR 66
-
-#define WAVE16_ADDR 70
-#define WAVE17_ADDR 74
-#define WAVE18_ADDR 78
-#define WAVE19_ADDR 82
-#define WAVE20_ADDR 86
-
-#define PASE_BASE
-#define CH_NUM_BASE_ADDR 95
+typedef enum
+{
+	STATE_BOOT_MEASURE = 0,
+	STATE_MALFUNCTION = 1,
+	STATE_NORMAL_IDLE = 2,
+	STATE_HEAT_1ST = 3,
+	STATE_HEAT_2ND = 4,
+	STATE_DELAY_WAIT = 5,
+	STATE_CALIBRATION = 6,
+	STATE_DETECT = 7
+} HT_STATE;
 
 
-#define ATT 0
-#define FEQ 1
-#define TIME 2
-#define PHASE 3
-#define CH_SECT 4
+typedef enum
+{
+	LED_R = 1,
+	LED_G = 3,
+	LED_O = 4,
+	LED_ON =5,
+	LED_OFF = 6
+
+}DFG_LED;
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
@@ -193,8 +189,7 @@ void DFG_DATA_INIT(void);
 void DFG_INIT(void);
 void DFG_FlashLoad(void);
 void DFG_FlashSave(void);
-void PWM_START(void);
-void PWM_STOP(void);
+
 void UART_SET(void);
 void FreqSet(void);
 void PWM_INIT(void);
@@ -216,15 +211,26 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define MAX258_EN_Pin GPIO_PIN_6
-#define MAX258_EN_GPIO_Port GPIOA
-#define LED_G_Pin GPIO_PIN_8
+#define LED_G_Pin GPIO_PIN_2
 #define LED_G_GPIO_Port GPIOA
-#define LED_O_Pin GPIO_PIN_9
+#define LED_O_Pin GPIO_PIN_3
 #define LED_O_GPIO_Port GPIOA
+#define MUX_ADDR1_Pin GPIO_PIN_5
+#define MUX_ADDR1_GPIO_Port GPIOA
+#define MUX_ADDR0_Pin GPIO_PIN_7
+#define MUX_ADDR0_GPIO_Port GPIOA
 #define BTN_Pin GPIO_PIN_10
 #define BTN_GPIO_Port GPIOA
 #define BTN_EXTI_IRQn EXTI15_10_IRQn
+#define LED_R_Pin GPIO_PIN_15
+#define LED_R_GPIO_Port GPIOA
+#define MAX258_EN_Pin GPIO_PIN_3
+#define MAX258_EN_GPIO_Port GPIOB
+#define RLY_Pin GPIO_PIN_4
+#define RLY_GPIO_Port GPIOB
+#define DETECT_Pin GPIO_PIN_6
+#define DETECT_GPIO_Port GPIOB
+
 /* USER CODE BEGIN Private defines */
 
 /* USER CODE END Private defines */
@@ -234,5 +240,3 @@ void Error_Handler(void);
 #endif
 
 #endif /* __MAIN_H */
-
-/************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

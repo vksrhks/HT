@@ -654,7 +654,6 @@ HAL_StatusTypeDef  USB_DevDisconnect(USB_TypeDef *USBx)
 uint32_t  USB_ReadInterrupts(USB_TypeDef *USBx)
 {
   uint32_t tmpreg;
-
   tmpreg = USBx->ISTR;
   return tmpreg;
 }
@@ -678,20 +677,20 @@ uint32_t USB_ReadDevAllOutEpInterrupt(USB_TypeDef *USBx)
 /**
   * @brief  USB_ReadDevAllInEpInterrupt: return the USB device IN endpoints interrupt status
   * @param  USBx : Selected device
-  * @retval HAL status
+  * @retval HAL status`
   */
 uint32_t USB_ReadDevAllInEpInterrupt(USB_TypeDef *USBx)
 {
   /* Prevent unused argument(s) compilation warning */
   UNUSED(USBx);
-  /* NOTE : - This function is not required by USB Device FS peripheral, it is used
+  /* NOTE : - This function is not required by USB Device FS peripheral`, it is used
               only by USB OTG FS peripheral.
             - This function is added to ensure compatibility across platforms.
    */
   return (0);
 }
 
-/**
+/**`
   * @brief  Returns Device OUT EP Interrupt register
   * @param  USBx : Selected device
   * @param  epnum : endpoint number

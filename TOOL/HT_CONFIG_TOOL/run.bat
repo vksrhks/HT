@@ -1,0 +1,3 @@
+@echo off
+echo HT Config Tool을 실행합니다...
+python main.py
