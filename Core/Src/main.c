@@ -64,65 +64,10 @@ osThreadId myTimerTaskHandle;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
-void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
-static void MX_DAC1_Init(void);
-static void MX_COMP1_Init(void);
-static void MX_TIM1_Init(void);
-static void MX_TIM3_Init(void);
-static void MX_TIM8_Init(void);
-static void MX_TIM4_Init(void);
-static void MX_TIM2_Init(void);
-static void MX_TIM16_Init(void);
-void StartDefaultTask(void const * argument);
-void TimerTask(void const * argument);
+
 
 /* USER CODE BEGIN PFP */
 
-/* USER CODE END PFP */
-
-/* Private user code ---------------------------------------------------------*/
-/* USER CODE BEGIN 0 */
-/* USER CODE END PV */
-
-/* Private function prototypes -----------------------------------------------*/
-void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
-static void MX_DAC1_Init(void);
-static void MX_COMP1_Init(void);
-static void MX_TIM1_Init(void);
-static void MX_TIM3_Init(void);
-static void MX_TIM8_Init(void);
-static void MX_TIM4_Init(void);
-static void MX_TIM2_Init(void);
-static void MX_TIM16_Init(void);
-void StartDefaultTask(void const * argument);
-void TimerTask(void const * argument);
-
-/* USER CODE BEGIN PFP */
-
-/* USER CODE END PFP */
-
-/* Private user code ---------------------------------------------------------*/
-/* USER CODE BEGIN 0 */
-/* USER CODE END PV */
-
-/* Private function prototypes -----------------------------------------------*/
-void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
-static void MX_DAC1_Init(void);
-static void MX_COMP1_Init(void);
-static void MX_TIM1_Init(void);
-static void MX_TIM3_Init(void);
-static void MX_TIM8_Init(void);
-static void MX_TIM4_Init(void);
-static void MX_TIM2_Init(void);
-static void MX_TIM16_Init(void);
-void StartDefaultTask(void const * argument);
-void TimerTask(void const * argument);
-
-/* USER CODE BEGIN PFP */
-void Detect_CAP(uint8_t Mode);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -149,7 +94,28 @@ static void MX_TIM3_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_TIM2_Init(void);
+static void MX_TIM16_Init(void);
 void StartDefaultTask(void const * argument);
+void TimerTask(void const * argument);
+
+/* USER CODE BEGIN PFP */
+/* USER CODE END PFP */
+
+/* Private user code ---------------------------------------------------------*/
+/* USER CODE BEGIN 0 */
+/* USER CODE END PV */
+
+/* Private function prototypes -----------------------------------------------*/
+
+/* USER CODE BEGIN PFP */
+
+/* USER CODE END PFP */
+
+/* Private user code ---------------------------------------------------------*/
+/* USER CODE BEGIN 0 */
+/* USER CODE END PV */
+
+/* Private function prototypes -----------------------------------------------*/
 void TimerTask(void const * argument);
 void CdcVerificationTask(void const * argument);
 void DFG_RegistersPrint(void);
@@ -162,10 +128,7 @@ void LED_ONOFF(uint8_t led, uint8_t onoff);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-char aTxBuffer[TXBUFFERSIZE] = "\r\n=========================================\r\n"
-        " Heating Driver           by HANSL v3.3 \r\n"
-		"                            29  SEP  2025 \r\n"
-		   "=========================================\r\n";;
+char aTxBuffer[TXBUFFERSIZE] = {0};
 char aRxBuffer[RXBUFFERSIZE];
 __IO      uint32_t* pPwmCcr[4];
 
@@ -175,12 +138,8 @@ uint16_t DFGRegister[REGISTER_NUM];
 uint64_t DFGRegister64[REGISTER64_NUM];
 
 /* Flag */
-uint8_t runFlag = 1 ;
-uint8_t toggleFlag = 0;
-uint8_t interruptFlag = 0;
-uint8_t zeroFlag[4] = {0};
+uint8_t toggleFlag = 0; // (Keep toggleFlag to avoid breaking CDC_ReceiveCallBack structure)
 uint8_t BTNinterruptFlag = 0;
-DFG_STATUS DFGSTATUS = MODE_PASSIVE;
 HT_STATE htState = STATE_BOOT_MEASURE;
 
 /* extern */
@@ -189,14 +148,12 @@ extern uint16_t mutiDownSize;
 extern uint8_t mutiDownFlag;
 
 /* flash */
-uint32_t Address = 0, PAGEError = 0;
+uint32_t PAGEError = 0;
 static FLASH_EraseInitTypeDef EraseInitStruct;
 
 
 /* SENSOR */
 uint32_t detectValue = 0;
-uint32_t dectectDeltaValue = 0;
-uint8_t InitStateFlag = 1; // 부팅 시 최초 1회 계측 시작
 uint16_t InitTimeCnt = 0;
 
 /* Heater */
@@ -204,9 +161,9 @@ uint8_t toggleSw = 0;
 uint16_t heater_cnt1 = 0;
 uint16_t heater_cnt2 = 0;
 
+uint32_t currentDelta = 0;
+
 uint8_t preDelayFlag = 0;
-uint16_t delayFlag = 0;
-float deltaAvg = 0;
 
 /* TimerTask & State Machine Timers */
 uint16_t DelayCnt = 0;
@@ -870,8 +827,7 @@ void DFG_INIT(void)
 	  //DFG_RegistersPrint();
 	  //HAL_TIM_Base_Start_IT(&htim8);
 
-	  HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin|MUX_ADDR0_Pin, GPIO_PIN_SET);
-	  //HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin|MUX_ADDR0_Pin, GPIO_PIN_RESET);
+	  HAL_GPIO_WritePin(GPIOA, MUX_ADDR0_Pin, GPIO_PIN_RESET); // Start with CH0
 
 	  //	  HAL_DAC_SetValue(&hdac1, DAC_CHANNEL_1, DAC_ALIGN_8B_R, 0xA0); // ta
 	  //
@@ -917,13 +873,19 @@ void Heater_STOP(void)
 
 void Heater_RUN()
 {
+	// [추가] 이미 가열 중이거나 시작 대기 중이면 새 명령 무시 (명령어 연타로 인한 무한 가열 버그 방지)
+	if(toggleSw != 0 || preDelayFlag != 0) {
+		sprintf(aTxBuffer, "ALREADY HEATING\r\n");
+		UART_SET();
+		return;
+	}
+
 	DFGRegister[DEBUG_MODE] = 0;
 	sprintf(aTxBuffer,"Current1:%dmA Time1:%dsec\nCurrent2:%dmA Time2:%dsec", DFGRegister[HEAT_PWR1],DFGRegister[HEAT_TIME1],
 			DFGRegister[HEAT_PWR2],DFGRegister[HEAT_TIME2]);
 
 	UART_SET();
 	preDelayFlag = 1; // TimerTask의 Active 모드 분기에서 딜레이 카운트 시작
-
 }
 
 void Reset_All_Timers(void)
@@ -950,34 +912,59 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_PIN)
 }
 void Show_Instruction(void)
 {
-	CDC_Transmit_FS((uint8_t *)aTxBuffer,TXBUFFERSIZE);
-
-	sprintf(aTxBuffer, "%s\nCheck Time. = %2d\n",aTxBuffer, DFGRegister[CHECK_TIME]);
-
-	sprintf(aTxBuffer,"%s\n\nInitTime %d.%dsec", aTxBuffer, DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10);
-
-	sprintf(aTxBuffer,"%s\n\nDelayTime %dsec", aTxBuffer, DFGRegister[DELAY_TIME]);
-
-
-
-//	sprintf(aTxBuffer,"%s\nCurrent1:%dmA Time1:%d.%dsec\nCurrent2:%dmA Time2:%d.%dsec", aTxBuffer, DFGRegister[HEAT_PWR1],DFGRegister[HEAT_TIME1]/10, DFGRegister[HEAT_TIME1]%10,
-//				DFGRegister[HEAT_PWR2],DFGRegister[HEAT_TIME2]/10, DFGRegister[HEAT_TIME2]%10);
-
+	sprintf(aTxBuffer, 
+		"\r\n=========================================\r\n"
+		" Heating Driver           by HANSL v3.3 \r\n"
+		"                            29  SEP  2025 \r\n"
+		"=========================================\r\n"
+		"--- [ Current Settings ] ---\r\n"
+		"[10] INIT_TIME        : %d.%d sec\r\n"
+		"[11] AVG_CAP          : %d\r\n"
+		"[12] THR_CAP          : %d\r\n"
+		"[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n"
+		"[14] CHECK_TIME       : %d sec\r\n"
+		"[15] DELTA_VALUE      : %d\r\n"
+		"[16] INTERVAL_TIME    : %d Min(s)\r\n"
+		"[17] DELAY_TIME       : %d sec\r\n"
+		"[18] HEAT_PWR1        : %d mA\r\n"
+		"[19] HEAT_TIME1       : %d sec\r\n"
+		"[20] HEAT_PWR2        : %d mA\r\n"
+		"[21] HEAT_TIME2       : %d sec\r\n"
+		"[22] DEBUG_MODE       : %d (0:OFF, 1:ON)\r\n"
+		"[23] INIT_CMD_ADDR    : %d (1: Start AVG_CAP Measurement)\r\n"
+		"[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n"
+		"[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n"
+		"[26] PRE_DELAY_TIME   : %d sec\r\n"
+		"----------------------------\r\n",
+		DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10,
+		DFGRegister[AVG_CAP],
+		DFGRegister[THR_CAP],
+		DFGRegister[ERR_INTERVAL_TIME],
+		DFGRegister[CHECK_TIME],
+		DFGRegister[DELTA_VALUE],
+		DFGRegister[INTERVAL_TIME],
+		DFGRegister[DELAY_TIME],
+		DFGRegister[HEAT_PWR1],
+		DFGRegister[HEAT_TIME1],
+		DFGRegister[HEAT_PWR2],
+		DFGRegister[HEAT_TIME2],
+		DFGRegister[DEBUG_MODE],
+		DFGRegister[INIT_CMD_ADDR],
+		DFGRegister[OP_MODE],
+		DFGRegister[HEATER_CMD_ADDR],
+		DFGRegister[PRE_DELAY_TIME]
+	);
 	UART_SET();
 }
 
 
 void UART_SET(void)
 {
-
 	uint16_t stringLength;
-
-	sprintf(aTxBuffer, "%s\r\n", aTxBuffer);
-
+	// sprintf(aTxBuffer, "%s\r\n", aTxBuffer); // 메모리 오버랩(버퍼 깨짐)을 유발하는 치명적 버그이므로 삭제!
+	
 	stringLength = strlen(aTxBuffer);
-
 	CDC_Transmit_FS((uint8_t *)aTxBuffer,stringLength);
-
 }
 int ConvertBytesToInt(uint8_t *strBuffer, int size)
 {
@@ -1080,172 +1067,195 @@ void DFG_FlashLoad(void)
 }
 
 
+uint8_t Parse_REGW_Command(uint8_t* pBuf) {
+	uint8_t temp_8[5] = {0};
+	uint8_t addr;
+	
+	temp_8[0] = pBuf[4] - 0x30;
+	temp_8[1] = pBuf[5] - 0x30;
+	addr = ConvertBytesToInt(temp_8, 2);
+	
+	if(addr <= CHANNEL_SIZE && addr != INIT_ADDR && addr != RUN_ADDR) {
+		for(uint8_t j = 0; j < 4; j++) {
+			temp_8[j] = pBuf[6 + j] - 0x30;
+		}
+		DFGRegister[addr] = ConvertBytesToInt(temp_8, 4);
+	}
+	return addr;
+}
+
+void Print_Updated_Register(uint8_t addr) {
+	switch(addr) {
+		case INIT_TIME: sprintf(aTxBuffer, "[10] INIT_TIME        : %d.%d sec\r\n", DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10); break;
+		case AVG_CAP:   sprintf(aTxBuffer, "[11] AVG_CAP          : %d\r\n", (int)DFGRegister[AVG_CAP]); break;
+		case THR_CAP:   sprintf(aTxBuffer, "[12] THR_CAP          : %d\r\n", (int)DFGRegister[THR_CAP]); break;
+		case ERR_INTERVAL_TIME: sprintf(aTxBuffer, "[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n", (int)DFGRegister[ERR_INTERVAL_TIME]); break;
+		case CHECK_TIME: sprintf(aTxBuffer, "[14] CHECK_TIME       : %d sec\r\n", (int)DFGRegister[CHECK_TIME]); break;
+		case DELTA_VALUE: sprintf(aTxBuffer, "[15] DELTA_VALUE      : %d\r\n", (int)DFGRegister[DELTA_VALUE]); break;
+		case INTERVAL_TIME: sprintf(aTxBuffer, "[16] INTERVAL_TIME    : %d Min(s)\r\n", (int)DFGRegister[INTERVAL_TIME]); break;
+		case DELAY_TIME: sprintf(aTxBuffer, "[17] DELAY_TIME       : %d sec\r\n", (int)DFGRegister[DELAY_TIME]); break;
+		case HEAT_PWR1: sprintf(aTxBuffer, "[18] HEAT_PWR1        : %d mA\r\n", (int)DFGRegister[HEAT_PWR1]); break;
+		case HEAT_TIME1: sprintf(aTxBuffer, "[19] HEAT_TIME1       : %d sec\r\n", (int)DFGRegister[HEAT_TIME1]); break;
+		case HEAT_PWR2: sprintf(aTxBuffer, "[20] HEAT_PWR2        : %d mA\r\n", (int)DFGRegister[HEAT_PWR2]); break;
+		case HEAT_TIME2: sprintf(aTxBuffer, "[21] HEAT_TIME2       : %d sec\r\n", (int)DFGRegister[HEAT_TIME2]); break;
+		case DEBUG_MODE: sprintf(aTxBuffer, "[22] DEBUG_MODE       : %d (0:OFF, 1:ON)\r\n", (int)DFGRegister[DEBUG_MODE]); break;
+		case INIT_CMD_ADDR: sprintf(aTxBuffer, "[23] INIT_CMD_ADDR    : %d (1: Start AVG_CAP Measurement)\r\n", (int)DFGRegister[INIT_CMD_ADDR]); break;
+		case OP_MODE: sprintf(aTxBuffer, "[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n", (int)DFGRegister[OP_MODE]); break;
+		case HEATER_CMD_ADDR: sprintf(aTxBuffer, "[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n", (int)DFGRegister[HEATER_CMD_ADDR]); break;
+		case PRE_DELAY_TIME: sprintf(aTxBuffer, "[26] PRE_DELAY_TIME   : %d sec\r\n", (int)DFGRegister[PRE_DELAY_TIME]); break;
+		default: sprintf(aTxBuffer, "Saved Register [%d] : %d\r\n", addr, (int)DFGRegister[addr]); break;
+	}
+	UART_SET();
+}
+
+void Execute_Trigger_Commands(uint8_t DFG_ADDR) {
+	if(DFG_ADDR == INIT_CMD_ADDR && DFGRegister[INIT_CMD_ADDR] == 1) {
+		// DFGRegister[INIT_CMD_ADDR] = 0; // 통신에서 끄지 않고 TimerTask에서 처리하도록 삭제
+		InitTimeCnt = 0;
+		sprintf(aTxBuffer, "START INIT MEASUREMENT\n");
+		UART_SET();
+	}
+	if(DFG_ADDR == HEATER_CMD_ADDR) {
+		if(DFGRegister[HEATER_CMD_ADDR] == 1) {
+			DFGRegister[HEATER_CMD_ADDR] = 0; // 가동 직후 명령 클리어
+			Heater_RUN();
+		} else if(DFGRegister[HEATER_CMD_ADDR] == 0) {
+			Heater_STOP();
+			toggleSw = 0;
+			preDelayFlag = 0; // 딜레이 대기 중이었다면 함께 취소
+		}
+	}
+	if(DFG_ADDR == OP_MODE) {
+		if(DFGRegister[OP_MODE] == 1) {
+			sprintf(aTxBuffer, "Changed to ACTIVE Mode\r\n");
+		} else {
+			sprintf(aTxBuffer, "Changed to PASSIVE Mode\r\n");
+		}
+		UART_SET();
+	}
+}
+
 void CDC_ReceiveCallBack(uint8_t buf[], uint32_t len)
 {
-	uint8_t DFG_ADDR  = 0;
-	uint8_t temp_8[5] = {0};
-	static uint8_t num = 0;
-
 	if(toggleFlag == 0)
 	{
-		for(uint16_t i = 0 ; i < TXBUFFERSIZE; i ++)
-		{
-			aTxBuffer[i] = 0;
-		}
+		memset(aTxBuffer, 0, TXBUFFERSIZE);
 
 		if(mutiDownFlag == 1)
 		{
-			for(uint16_t i = 10 ; i < mutiDownSize ; i = i + MULTI_DOWN_SIZE)
+			// [수정] 줄바꿈(CRLF, LF) 등 포맷 차이에 구애받지 않도록 유동적으로 REGW 패턴을 찾음
+			for(uint16_t i = 0 ; i < len - 9 ; i++)
 			{
-
-				if(aRxBuffer[i+0] == 'R' && aRxBuffer[i+1] == 'E' && aRxBuffer[i+2] == 'G' && aRxBuffer[i+3] == 'W')// aRxBuffer[2] == 'T')
+				if(aRxBuffer[i+0] == 'R' && aRxBuffer[i+1] == 'E' && aRxBuffer[i+2] == 'G' && aRxBuffer[i+3] == 'W')
 				{
-					temp_8[0] = aRxBuffer[i + 4] - 0x30;
-					temp_8[1] = aRxBuffer[i + 5] - 0x30;
-					DFG_ADDR = ConvertBytesToInt(temp_8, 2);
-					if(DFG_ADDR > CHANNEL_SIZE)
-					{
-						sprintf(aTxBuffer, "%sCH %d does not exist\n",aTxBuffer, DFG_ADDR);
-					}
-					else
-					{
-
-
-						for(uint8_t j = 0 ; j < 4 ; j ++)
-						{
-							temp_8[j] = aRxBuffer[i + 6+j] - 0x30;
-						}
-
-						DFGRegister[DFG_ADDR] = ConvertBytesToInt(temp_8 , 4);
-
-					}
+					Parse_REGW_Command(&aRxBuffer[i]);
 				}
 			}
-
-
-
 			DFG_FlashSave();
 			DFG_RegistersPrint();
 			mutiDownFlag = 0;
 		}
-
-
-
-		else if(aRxBuffer[0] == 'R' && aRxBuffer[1] == 'E' && aRxBuffer[2] == 'G' && aRxBuffer[3] == 'W')// aRxBuffer[2] == 'T')
+		else if(aRxBuffer[0] == 'R' && aRxBuffer[1] == 'E' && aRxBuffer[2] == 'G' && aRxBuffer[3] == 'W')
 		{
+			// [수정] 명령어 길이 검증: "REGW180030" (REGW(4) + 주소(2) + 데이터(4) = 최소 10글자) 확인
+			if(len < 10)
+			{
+				sprintf(aTxBuffer, "Wrong Command\n");
+				UART_SET();
+			}
+			else
+			{
+				uint8_t temp_8[2];
 			temp_8[0] = aRxBuffer[4] - 0x30;
 			temp_8[1] = aRxBuffer[5] - 0x30;
+			uint8_t check_addr = ConvertBytesToInt(temp_8, 2);
 
-			DFG_ADDR = ConvertBytesToInt(temp_8, 2);
-			//if(DFG_ADDR > CHANNEL_SIZE || DFG_ADDR <= BASE_ADDR || DFG_ADDR == INIT_ADDR)
-			if(DFG_ADDR > CHANNEL_SIZE || DFG_ADDR == INIT_ADDR)
+			if(check_addr > CHANNEL_SIZE || check_addr == INIT_ADDR)
 			{
-				if(DFG_ADDR == RUN_ADDR)
+				if(check_addr == RUN_ADDR)
 				{
 					DFGRegister[RUN_ADDR] = 1;
 				}
 				else
 				{
-					sprintf(aTxBuffer, "CH %d does not exist",DFG_ADDR);
+					sprintf(aTxBuffer, "CH %d does not exist", check_addr);
 					UART_SET();
 				}
 			}
 			else
 			{
-				for(uint8_t i = 0 ; i < 4 ; i ++)
+				uint8_t addr = Parse_REGW_Command(aRxBuffer);
+				if(addr != RUN_ADDR)
 				{
-					temp_8[i] = aRxBuffer[6+i] - 0x30;
-				}
-				DFGRegister[DFG_ADDR] = ConvertBytesToInt(temp_8 , 4);
-				if(DFG_ADDR != RUN_ADDR)
-				{
-					//while (HAL_I2C_Mem_Write(&hi2c1, 0xA0, BASE_ADDR+DFG_ADDR * 2, I2C_MEMADD_SIZE_8BIT, (uint8_t *)&DFGRegister[DFG_ADDR], 2, 10)!=HAL_OK);
-					if(DFG_ADDR == DELTA_VALUE)
-					{
-						sprintf(aTxBuffer, "Sensitive Value %d", DFGRegister[DFG_ADDR]);
-					}
-					else if(DFG_ADDR == DEBUG_MODE)
-					{
-						sprintf(aTxBuffer, "Debug Mode Value %d", DFGRegister[DFG_ADDR]);
-					}
-					else if(DFG_ADDR == CHECK_TIME)
-					{
-						sprintf(aTxBuffer, "Check Time Value %d", DFGRegister[DFG_ADDR]);
-					}
-
-					else
-					{
-						sprintf(aTxBuffer, "Save Value %d in Register %d", DFGRegister[DFG_ADDR],DFG_ADDR);
-					}
-
-					UART_SET();
+					Print_Updated_Register(addr);
+					Execute_Trigger_Commands(addr);
 				}
 			}
-
+			}
 		}
 		else if(aRxBuffer[0] == 'S' && aRxBuffer[1] == 'A' && aRxBuffer[2] == 'V' && aRxBuffer[3] == 'E')
 		{
 			DFG_FlashSave();
 			sprintf(aTxBuffer, "Save DATA\n");
 			UART_SET();
-
 		}
-
-
 		else if(aRxBuffer[0] == 'R' && aRxBuffer[1] == 'E' && aRxBuffer[2] == 'G' && aRxBuffer[3] == 'R')
 		{
 			DFG_RegistersPrint();
 		}
-
 		else
 		{
 			sprintf(aTxBuffer, "Wrong Command");
-
 			UART_SET();
-		}
-
-		//Detect_CAP();
-
-		if(DFGRegister[INIT_CMD_ADDR] == 1)
-		{
-			DFGRegister[INIT_CMD_ADDR] = 0;
-			InitStateFlag = 1;
-			InitTimeCnt = 0;
-			sprintf(aTxBuffer, "START INIT MEASUREMENT\n");
-			UART_SET();
-		}
-
-		if(DFGRegister[HEATER_CMD_ADDR] == 1)
-		{
-			DFGRegister[HEATER_CMD_ADDR] = 0;
-			Heater_RUN();
 		}
 	}
-
 	else
 	{
 		sprintf(aTxBuffer, "already Wave Start");
-
 		UART_SET();
 	}
-
 }
 void DFG_RegistersPrint(void)
 {
-	sprintf(aTxBuffer, "\nCheck Time. = %2d\n", DFGRegister[CHECK_TIME]);
-
-	sprintf(aTxBuffer,"%s\n\nInitTime %d.%dsec", aTxBuffer, DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10);
-
-	sprintf(aTxBuffer,"%s\n\nDelayTime %dsec", aTxBuffer, DFGRegister[DELAY_TIME]);
-
-
-
-
-	sprintf(aTxBuffer,"%s\nCurrent1:%dmA Time1:%dsec\nCurrent2:%dmA Time2:%dsec", aTxBuffer, DFGRegister[HEAT_PWR1],DFGRegister[HEAT_TIME1],
-				DFGRegister[HEAT_PWR2],DFGRegister[HEAT_TIME2]);
-
+	sprintf(aTxBuffer, 
+		"\r\n--- [ Current Settings ] ---\r\n"
+		"[10] INIT_TIME        : %d.%d sec\r\n"
+		"[11] AVG_CAP          : %d\r\n"
+		"[12] THR_CAP          : %d\r\n"
+		"[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n"
+		"[14] CHECK_TIME       : %d sec\r\n"
+		"[15] DELTA_VALUE      : %d\r\n"
+		"[16] INTERVAL_TIME    : %d Min(s)\r\n"
+		"[17] DELAY_TIME       : %d sec\r\n"
+		"[18] HEAT_PWR1        : %d mA\r\n"
+		"[19] HEAT_TIME1       : %d sec\r\n"
+		"[20] HEAT_PWR2        : %d mA\r\n"
+		"[21] HEAT_TIME2       : %d sec\r\n"
+		"[22] DEBUG_MODE       : %d (0:OFF, 1:ON)\r\n"
+		"[23] INIT_CMD_ADDR    : %d (1: Start AVG_CAP Measurement)\r\n"
+		"[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n"
+		"[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n"
+		"[26] PRE_DELAY_TIME   : %d sec\r\n"
+		"----------------------------\r\n",
+		DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10,
+		DFGRegister[AVG_CAP],
+		DFGRegister[THR_CAP],
+		DFGRegister[ERR_INTERVAL_TIME],
+		DFGRegister[CHECK_TIME],
+		DFGRegister[DELTA_VALUE],
+		DFGRegister[INTERVAL_TIME],
+		DFGRegister[DELAY_TIME],
+		DFGRegister[HEAT_PWR1],
+		DFGRegister[HEAT_TIME1],
+		DFGRegister[HEAT_PWR2],
+		DFGRegister[HEAT_TIME2],
+		DFGRegister[DEBUG_MODE],
+		DFGRegister[INIT_CMD_ADDR],
+		DFGRegister[OP_MODE],
+		DFGRegister[HEATER_CMD_ADDR],
+		DFGRegister[PRE_DELAY_TIME]
+	);
 	UART_SET();
-
 }
 
 /* COMP Trigger Callback for Capacitance Measurement */
@@ -1255,6 +1265,11 @@ void HAL_COMP_TriggerCallback(COMP_HandleTypeDef *hcomp)
 	static uint16_t capSum[50] = {0};
 	static uint8_t  capCnt = 0;
 	static uint32_t capAvg = 0;
+	
+	// 2채널 처리를 위한 변수
+	static uint8_t  current_mux_channel = 0; // 0: CH0, 1: CH1
+	static uint32_t ch0_val = 0;
+	static uint32_t ch1_val = 0;
 
 	if(comp_triggered == 0)
 	{
@@ -1270,15 +1285,23 @@ void HAL_COMP_TriggerCallback(COMP_HandleTypeDef *hcomp)
 		else
 		{
 			capAvg = (uint32_t)cutoff(capSum , 20);
-			detectValue = capAvg;
-
-			if(detectValue < DFGRegister[AVG_CAP])
+			
+			if (current_mux_channel == 0)
 			{
-				dectectDeltaValue = 0;
+				// 채널0 완료
+				ch0_val = capAvg;
+				current_mux_channel = 1;
+				HAL_GPIO_WritePin(GPIOA, MUX_ADDR0_Pin, GPIO_PIN_SET); // CH1로 변경
 			}
 			else
 			{
-				dectectDeltaValue = detectValue - DFGRegister[AVG_CAP] ;
+				// 채널1 완료
+				ch1_val = capAvg;
+				current_mux_channel = 0;
+				HAL_GPIO_WritePin(GPIOA, MUX_ADDR0_Pin, GPIO_PIN_RESET); // CH0으로 복귀
+				
+				// 2채널 측정 완료 시 평균값 산출 및 델타 계산
+				detectValue = (ch0_val + ch1_val) / 2;
 			}
 
 			memset(&capSum,0,sizeof(capSum));
@@ -1317,6 +1340,8 @@ uint32_t cutoff(uint16_t arr[], uint8_t num)
 }
 /* USER CODE END 4 */
 
+extern uint8_t terminal_connected_flag;
+
 /* USER CODE BEGIN Header_StartDefaultTask */
 /**
   * @brief  Function implementing the defaultTask thread.
@@ -1339,11 +1364,16 @@ void StartDefaultTask(void const * argument)
 	static uint16_t btnPressCnt = 0;
 	static uint8_t isLongPressed = 0;
 
-
-
   /* Infinite loop */
   for(;;)
   {
+	// [추가] 터미널 프로그램 연결 감지 시 환영 메시지 출력
+	if(terminal_connected_flag == 1)
+	{
+		terminal_connected_flag = 0;
+		Show_Instruction();
+	}
+
 	// 1. 통신 타임아웃 처리
 	if(mutiDownFlag == 1)
 	{
@@ -1358,19 +1388,6 @@ void StartDefaultTask(void const * argument)
 		else
 		{
 			cdctimerCnt++;
-		}
-	}
-
-	// 2. 구형 인터럽트 틱 처리 (유지)
-	if(interruptFlag > 0)
-	{
-		if(interruptFlag > 2)
-		{
-			interruptFlag = 0;
-		}
-		else
-		{
-			interruptFlag ++;
 		}
 	}
 
@@ -1406,11 +1423,13 @@ void StartDefaultTask(void const * argument)
 			{
 				if(DFGRegister[OP_MODE] == MODE_ACTIVE)
 				{
-					if(toggleSw == 0) {
+					// 가열 중이거나 딜레이 대기 중이면 취소, 둘 다 아니면 시작
+					if(toggleSw == 0 && preDelayFlag == 0) {
 						Heater_RUN(); // 가동 시작 (프리딜레이 진입)
 					} else {
 						Heater_STOP(); // 가동 취소
 						toggleSw = 0;
+						preDelayFlag = 0; // 딜레이도 완벽 취소
 					}
 				}
 			}
@@ -1504,6 +1523,18 @@ void StartDefaultTask(void const * argument)
 	htim2.Instance->CCR3 = g_val;
 	htim2.Instance->CCR4 = o_val;
 
+		// [추가] 디버그 모드가 켜져있다면 1초(10루프)마다 출력
+		if(DFGRegister[DEBUG_MODE] == 1) {
+			static uint8_t debugPrintCnt = 0;
+			debugPrintCnt++;
+			if(debugPrintCnt >= 10) { 
+				debugPrintCnt = 0;
+				sprintf(aTxBuffer, "[DEBUG] DetectValue: %d, AVG_CAP: %d, Delta: %d\r\n", 
+						(int)detectValue, (int)DFGRegister[AVG_CAP], (int)currentDelta);
+				UART_SET();
+			}
+		}
+
     osDelay(100);
   }
   /* USER CODE END 5 */
@@ -1549,6 +1580,7 @@ void TimerTask(void const * argument)
 				capSum = 0;
 				capCount = 0;
 				InitTimeCnt = 0;
+				DFGRegister[INIT_CMD_ADDR] = 0; // 1회 진입 직후 바로 명령 무효화
 			}
 		}
 
@@ -1622,7 +1654,7 @@ void TimerTask(void const * argument)
 			case STATE_NORMAL_IDLE: // 메인 감지 기능
 			case STATE_DETECT:
 				// 1. 델타 감지 (CHECK_TIME 적용)
-				uint16_t currentDelta = 0;
+				// 전역 변수 currentDelta 재사용 (지역변수 선언 삭제)
 				// 현재 값이 기준값보다 클 때만 델타로 인정 (작으면 무조건 0으로 무시)
 				if (detectValue > DFGRegister[AVG_CAP])
 				{

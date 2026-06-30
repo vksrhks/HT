@@ -89,6 +89,7 @@ uint8_t cdcDataFlag = 0;
 uint16_t cdcCnt = 0;
 uint16_t mutiDownSize = 999;
 uint8_t mutiDownFlag = 0;
+uint8_t terminal_connected_flag = 0; // [추가] 터미널 연결 플래그
 /* USER CODE END PRIVATE_MACRO */
 
 /**
@@ -242,7 +243,13 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
     break;
 
     case CDC_SET_CONTROL_LINE_STATE:
-
+    {
+        USBD_SetupReqTypedef *req = (USBD_SetupReqTypedef *)pbuf;
+        if(req->wValue & 0x0001) // DTR(Data Terminal Ready) 비트 세팅 확인
+        {
+            terminal_connected_flag = 1;
+        }
+    }
     break;
 
     case CDC_SEND_BREAK:
@@ -294,7 +301,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 	  if(cdcCnt == 0 && Buf[0] == 'M' && Buf[1] == 'U' && Buf[2] == 'D')
 	  {
 		  uint16_t cmdCount = (Buf[6]-'0')*100 + (Buf[7]-'0')*10 + (Buf[8]-'0');
-		  mutiDownSize = 10 + (cmdCount * MULTI_DOWN_SIZE);
+		  mutiDownSize = cmdCount; // 고정 바이트 대신 커맨드 개수로 저장
 	  }
 
 	  for(uint32_t i = 0 ; i < Len[0] ; i ++)
@@ -303,9 +310,20 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 		  cdcCnt ++;
 	  }
 
-	  if(cdcCnt >= mutiDownSize)
+	  // [수정] 수신된 버퍼 안의 'REGW' 패턴 개수를 실시간으로 셈 (줄바꿈 LF/CRLF 차이에 의한 바이트 오차 극복)
+	  uint16_t current_regw_cnt = 0;
+	  if(cdcCnt > 3) {
+		  for(uint32_t i = 0; i < cdcCnt - 3; i++) {
+			  if(aRxBuffer[i] == 'R' && aRxBuffer[i+1] == 'E' && aRxBuffer[i+2] == 'G' && aRxBuffer[i+3] == 'W') {
+				  current_regw_cnt++;
+			  }
+		  }
+	  }
+
+	  // 목표 개수만큼 다 받았으면 처리 시작
+	  if(current_regw_cnt >= mutiDownSize)
 	  {
-		  CDC_ReceiveCallBack((uint8_t*)aRxBuffer, mutiDownSize);
+		  CDC_ReceiveCallBack((uint8_t*)aRxBuffer, cdcCnt);
 		  cdcCnt = 0;
 	  }
   }
@@ -330,7 +348,7 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
-  if (hcdc->TxState != 0){
+  if (hcdc == NULL || hcdc->TxState != 0){
     return USBD_BUSY;
   }
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
