@@ -32,7 +32,7 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#define INIT_VALUE 33
+#define INIT_VALUE 34
 
 #define TXBUFFERSIZE    	1000
 #define RXBUFFERSIZE    	1300
@@ -61,7 +61,7 @@ extern "C" {
 #define AVG_CAP         11
 #define THR_CAP         12
 #define ERR_INTERVAL_TIME 13
-#define CHECK_TIME      14
+#define CHECK_TIME      14  // 0.1s 단위
 #define DELTA_VALUE     15
 #define INTERVAL_TIME   16
 #define DELAY_TIME      17
@@ -76,6 +76,7 @@ extern "C" {
 #define OP_MODE         24  // 0: Passive(시퀀스), 1: Active(버튼 수동)
 #define HEATER_CMD_ADDR 25  // 1 쓰면 즉각 히터 동작 (구 Heater_ADDR)
 #define PRE_DELAY_TIME  26  // 수동 동작 전 딜레이 시간 (초 단위)
+#define TRI_EDGE        27  // 0: 동작 시 SET (Rising Edge), 1: 동작 시 RESET (Falling Edge)
 
 ///RESISTOR 0  always 0
 #define ZERO_ADDR 0
@@ -95,7 +96,8 @@ typedef enum
 	STATE_HEAT_2ND = 4,
 	STATE_DELAY_WAIT = 5,
 	STATE_CALIBRATION = 6,
-	STATE_DETECT = 7
+	STATE_DETECT = 7,
+	STATE_PRE_DELAY = 8
 } HT_STATE;
 
 

@@ -3377,7 +3377,7 @@ static portTASK_FUNCTION( prvIdleTask, pvParameters )
 			}
 			else
 			{
-				mtCOVERAGE_TEST_MARKER();
+		0		mtCOVERAGE_TEST_MARKER();
 			}
 		}
 		#endif /* ( ( configUSE_PREEMPTION == 1 ) && ( configIDLE_SHOULD_YIELD == 1 ) ) */

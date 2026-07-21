@@ -28,6 +28,7 @@ REGISTERS = [
     {"addr": 24, "name": "OP_MODE", "desc": "0: Passive, 1: Active", "default": 0},
     {"addr": 25, "name": "HEATER_CMD_ADDR", "desc": "1 쓰면 즉각 히터 동작", "default": 0},
     {"addr": 26, "name": "PRE_DELAY_TIME", "desc": "사전 지연 시간", "default": 1},
+    {"addr": 27, "name": "TRI_EDGE", "desc": "0: Rising, 1: Falling", "default": 0},
 ]
 
 DARK_THEME_QSS = """
@@ -278,6 +279,12 @@ class HTConfigTool(QMainWindow):
 
         grid_layout.setColumnStretch(1, 1)
         grid_layout.setColumnStretch(4, 1)
+
+        # 빈 공간(좌측 하단)에 버전 라벨 추가
+        version_label = QLabel("HT Config v0.1")
+        version_label.setStyleSheet("color: #8a8a8a; font-size: 18px; font-weight: bold; font-style: italic;")
+        version_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        grid_layout.addWidget(version_label, half_len, 0, 1, 3)
 
         left_layout.addLayout(grid_layout)
         

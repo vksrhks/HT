@@ -327,7 +327,7 @@ static void MX_COMP1_Init(void)
   /* USER CODE END COMP1_Init 1 */
   hcomp1.Instance = COMP1;
   hcomp1.Init.InputPlus = COMP_INPUT_PLUS_IO1;
-  hcomp1.Init.InputMinus = COMP_INPUT_MINUS_3_4VREFINT;
+  hcomp1.Init.InputMinus = COMP_INPUT_MINUS_DAC1_CH1;
   hcomp1.Init.OutputPol = COMP_OUTPUTPOL_NONINVERTED;
   hcomp1.Init.Hysteresis = COMP_HYSTERESIS_50MV;
   hcomp1.Init.BlankingSrce = COMP_BLANKINGSRC_NONE;
@@ -377,7 +377,7 @@ static void MX_DAC1_Init(void)
   sConfig.DAC_Trigger = DAC_TRIGGER_NONE;
   sConfig.DAC_Trigger2 = DAC_TRIGGER_NONE;
   sConfig.DAC_OutputBuffer = DAC_OUTPUTBUFFER_ENABLE;
-  sConfig.DAC_ConnectOnChipPeripheral = DAC_CHIPCONNECT_ENABLE;
+  sConfig.DAC_ConnectOnChipPeripheral = DAC_CHIPCONNECT_DISABLE;
   sConfig.DAC_UserTrimming = DAC_TRIMMING_FACTORY;
   if (HAL_DAC_ConfigChannel(&hdac1, &sConfig, DAC_CHANNEL_1) != HAL_OK)
   {
@@ -829,9 +829,9 @@ void DFG_INIT(void)
 
 	  HAL_GPIO_WritePin(GPIOA, MUX_ADDR0_Pin, GPIO_PIN_RESET); // Start with CH0
 
-	  //	  HAL_DAC_SetValue(&hdac1, DAC_CHANNEL_1, DAC_ALIGN_8B_R, 0xA0); // ta
-	  //
-	  //	  HAL_DAC_Start(&hdac1, DAC_CHANNEL_1);
+	  HAL_DAC_SetValue(&hdac1, DAC_CHANNEL_1, DAC_ALIGN_8B_R, 0xA0); // ta
+
+	  HAL_DAC_Start(&hdac1, DAC_CHANNEL_1);
 
 	  HAL_COMP_Start(&hcomp1);
 
@@ -854,10 +854,34 @@ void DFG_INIT(void)
 /* ====================================================
  * 히터 구동 전용 함수 (START / STOP)
  * ==================================================== */
+void Set_TRI_Pin(uint8_t is_operating) {
+	// Active Mode(1)일 경우 무조건 LOW (RESET) 유지
+	if (DFGRegister[OP_MODE] == 1) {
+		HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin, GPIO_PIN_RESET);
+		return;
+	}
+
+	// MUX_ADDR1_Pin은 현재 하드웨어 사정상 TRI 핀으로 임시 사용 중입니다.
+	if (DFGRegister[TRI_EDGE] == 0) {
+		// 0: 동작 시 SET (Rising Edge), 대기 시 RESET
+		if (is_operating)
+			HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin, GPIO_PIN_SET);
+		else
+			HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin, GPIO_PIN_RESET);
+	} else {
+		// 1: 동작 시 RESET (Falling Edge), 대기 시 SET
+		if (is_operating)
+			HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin, GPIO_PIN_RESET);
+		else
+			HAL_GPIO_WritePin(GPIOA, MUX_ADDR1_Pin, GPIO_PIN_SET);
+	}
+}
+
 void Heater_START(uint8_t power)
 {
 	if(power > 30) power = 30; // 최대 파워 안전 제한
 	
+	Set_TRI_Pin(1); // TRI 핀 동작 상태로 설정 (임시 MUX_ADDR1_Pin)
 	htim16.Instance->CCR1 = power * 33;
 	HAL_GPIO_WritePin(GPIOB, RLY_Pin, GPIO_PIN_SET);
 	HAL_TIM_PWM_Start(&htim16, TIM_CHANNEL_1);
@@ -866,6 +890,7 @@ void Heater_START(uint8_t power)
 
 void Heater_STOP(void)
 {
+	Set_TRI_Pin(0); // TRI 핀 대기 상태로 설정 (임시 MUX_ADDR1_Pin)
 	HAL_TIM_Base_Stop_IT(&htim16);
 	HAL_TIM_PWM_Stop(&htim16, TIM_CHANNEL_1);
 	HAL_GPIO_WritePin(GPIOB, RLY_Pin, GPIO_PIN_RESET);
@@ -892,6 +917,7 @@ void Reset_All_Timers(void)
 {
 	toggleSw = 0;
 	preDelayFlag = 0;
+	preDelayCnt = 0;
 	heater_cnt1 = 0;
 	heater_cnt2 = 0;
 	intervalCnt = 0;
@@ -914,15 +940,15 @@ void Show_Instruction(void)
 {
 	sprintf(aTxBuffer, 
 		"\r\n=========================================\r\n"
-		" Heating Driver           by HANSL v3.3 \r\n"
-		"                            29  SEP  2025 \r\n"
+		" Heating Driver           by HANSL v3.4 \r\n"
+		"                            20  JUL  2026 \r\n"
 		"=========================================\r\n"
 		"--- [ Current Settings ] ---\r\n"
-		"[10] INIT_TIME        : %d.%d sec\r\n"
+		"[10] INIT_TIME        : %d sec\r\n"
 		"[11] AVG_CAP          : %d\r\n"
 		"[12] THR_CAP          : %d\r\n"
 		"[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n"
-		"[14] CHECK_TIME       : %d sec\r\n"
+		"[14] CHECK_TIME       : %d (0.1s)\r\n"
 		"[15] DELTA_VALUE      : %d\r\n"
 		"[16] INTERVAL_TIME    : %d Min(s)\r\n"
 		"[17] DELAY_TIME       : %d sec\r\n"
@@ -935,8 +961,9 @@ void Show_Instruction(void)
 		"[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n"
 		"[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n"
 		"[26] PRE_DELAY_TIME   : %d sec\r\n"
+		"[27] TRI_EDGE         : %d (0:Rising Edge, 1:Falling Edge)\r\n"
 		"----------------------------\r\n",
-		DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10,
+		DFGRegister[INIT_TIME],
 		DFGRegister[AVG_CAP],
 		DFGRegister[THR_CAP],
 		DFGRegister[ERR_INTERVAL_TIME],
@@ -952,7 +979,8 @@ void Show_Instruction(void)
 		DFGRegister[INIT_CMD_ADDR],
 		DFGRegister[OP_MODE],
 		DFGRegister[HEATER_CMD_ADDR],
-		DFGRegister[PRE_DELAY_TIME]
+		DFGRegister[PRE_DELAY_TIME],
+		DFGRegister[TRI_EDGE]
 	);
 	UART_SET();
 }
@@ -1086,11 +1114,11 @@ uint8_t Parse_REGW_Command(uint8_t* pBuf) {
 
 void Print_Updated_Register(uint8_t addr) {
 	switch(addr) {
-		case INIT_TIME: sprintf(aTxBuffer, "[10] INIT_TIME        : %d.%d sec\r\n", DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10); break;
+		case INIT_TIME: sprintf(aTxBuffer, "[10] INIT_TIME        : %d sec\r\n", DFGRegister[INIT_TIME]); break;
 		case AVG_CAP:   sprintf(aTxBuffer, "[11] AVG_CAP          : %d\r\n", (int)DFGRegister[AVG_CAP]); break;
 		case THR_CAP:   sprintf(aTxBuffer, "[12] THR_CAP          : %d\r\n", (int)DFGRegister[THR_CAP]); break;
 		case ERR_INTERVAL_TIME: sprintf(aTxBuffer, "[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n", (int)DFGRegister[ERR_INTERVAL_TIME]); break;
-		case CHECK_TIME: sprintf(aTxBuffer, "[14] CHECK_TIME       : %d sec\r\n", (int)DFGRegister[CHECK_TIME]); break;
+		case CHECK_TIME: sprintf(aTxBuffer, "[14] CHECK_TIME       : %d (0.1s)\r\n", (int)DFGRegister[CHECK_TIME]); break;
 		case DELTA_VALUE: sprintf(aTxBuffer, "[15] DELTA_VALUE      : %d\r\n", (int)DFGRegister[DELTA_VALUE]); break;
 		case INTERVAL_TIME: sprintf(aTxBuffer, "[16] INTERVAL_TIME    : %d Min(s)\r\n", (int)DFGRegister[INTERVAL_TIME]); break;
 		case DELAY_TIME: sprintf(aTxBuffer, "[17] DELAY_TIME       : %d sec\r\n", (int)DFGRegister[DELAY_TIME]); break;
@@ -1103,6 +1131,7 @@ void Print_Updated_Register(uint8_t addr) {
 		case OP_MODE: sprintf(aTxBuffer, "[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n", (int)DFGRegister[OP_MODE]); break;
 		case HEATER_CMD_ADDR: sprintf(aTxBuffer, "[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n", (int)DFGRegister[HEATER_CMD_ADDR]); break;
 		case PRE_DELAY_TIME: sprintf(aTxBuffer, "[26] PRE_DELAY_TIME   : %d sec\r\n", (int)DFGRegister[PRE_DELAY_TIME]); break;
+		case TRI_EDGE: sprintf(aTxBuffer, "[27] TRI_EDGE         : %d (0:Rising Edge, 1:Falling Edge)\r\n", (int)DFGRegister[TRI_EDGE]); break;
 		default: sprintf(aTxBuffer, "Saved Register [%d] : %d\r\n", addr, (int)DFGRegister[addr]); break;
 	}
 	UART_SET();
@@ -1132,6 +1161,16 @@ void Execute_Trigger_Commands(uint8_t DFG_ADDR) {
 			sprintf(aTxBuffer, "Changed to PASSIVE Mode\r\n");
 		}
 		UART_SET();
+	}
+
+	// 파라미터(TRI_EDGE 혹은 OP_MODE) 변경 즉시 물리적 핀 상태 갱신
+	if(DFG_ADDR == TRI_EDGE || DFG_ADDR == OP_MODE) {
+		// RLY_Pin 상태를 확인하여 히터 동작 여부를 판단
+		if(HAL_GPIO_ReadPin(GPIOB, RLY_Pin) == GPIO_PIN_SET) {
+			Set_TRI_Pin(1); // 가동 상태로 핀 리프레시
+		} else {
+			Set_TRI_Pin(0); // 대기 상태로 핀 리프레시
+		}
 	}
 }
 
@@ -1219,11 +1258,11 @@ void DFG_RegistersPrint(void)
 {
 	sprintf(aTxBuffer, 
 		"\r\n--- [ Current Settings ] ---\r\n"
-		"[10] INIT_TIME        : %d.%d sec\r\n"
+		"[10] INIT_TIME        : %d sec\r\n"
 		"[11] AVG_CAP          : %d\r\n"
 		"[12] THR_CAP          : %d\r\n"
 		"[13] ERR_INTERVAL_TIME: %d Hour(s)\r\n"
-		"[14] CHECK_TIME       : %d sec\r\n"
+		"[14] CHECK_TIME       : %d (0.1s)\r\n"
 		"[15] DELTA_VALUE      : %d\r\n"
 		"[16] INTERVAL_TIME    : %d Min(s)\r\n"
 		"[17] DELAY_TIME       : %d sec\r\n"
@@ -1236,8 +1275,9 @@ void DFG_RegistersPrint(void)
 		"[24] OP_MODE          : %d (0:Passive, 1:Active)\r\n"
 		"[25] HEATER_CMD_ADDR  : %d (1: Instant Heater RUN)\r\n"
 		"[26] PRE_DELAY_TIME   : %d sec\r\n"
+		"[27] TRI_EDGE         : %d (0:Rising Edge, 1:Falling Edge)\r\n"
 		"----------------------------\r\n",
-		DFGRegister[INIT_TIME]/10, DFGRegister[INIT_TIME]%10,
+		DFGRegister[INIT_TIME],
 		DFGRegister[AVG_CAP],
 		DFGRegister[THR_CAP],
 		DFGRegister[ERR_INTERVAL_TIME],
@@ -1253,7 +1293,8 @@ void DFG_RegistersPrint(void)
 		DFGRegister[INIT_CMD_ADDR],
 		DFGRegister[OP_MODE],
 		DFGRegister[HEATER_CMD_ADDR],
-		DFGRegister[PRE_DELAY_TIME]
+		DFGRegister[PRE_DELAY_TIME],
+		DFGRegister[TRI_EDGE]
 	);
 	UART_SET();
 }
@@ -1335,7 +1376,7 @@ uint32_t cutoff(uint16_t arr[], uint8_t num)
 	{
 		sum += arr[cut+i];
 	}
-	cal = (uint16_t)sum/(num-(cut*2));
+	cal = sum / (num - (cut * 2));
 	return cal;
 }
 /* USER CODE END 4 */
@@ -1353,6 +1394,7 @@ void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN 5 */
 	DFG_INIT();
+	Set_TRI_Pin(0); // TRI 핀 대기 상태 초기화 (임시 MUX_ADDR1_Pin)
 	//Heater_RUN();
 	
 	// LED PWM 채널 초기 활성화 (타이머 베이스 구동용)
@@ -1489,7 +1531,7 @@ void StartDefaultTask(void const * argument)
 			case STATE_MALFUNCTION:
 				            // 고장 시 점점 밝아지다 꺼지는 빨간색 점멸
 				g_val = 255; // 측정 중 점점 밝아지다 꺼지는 초록색 점멸
-				r_val = fadeVal;
+				r_val = 0;
 				o_val = 255;
 				break;
 			case STATE_NORMAL_IDLE:
@@ -1502,6 +1544,7 @@ void StartDefaultTask(void const * argument)
 				r_val = 255;
 				o_val = sawtoothVal;
 				break;
+			case STATE_PRE_DELAY:
 			case STATE_HEAT_1ST:
 			case STATE_HEAT_2ND:
 				g_val = sawtoothVal; // 측정 중 점점 밝아지다 꺼지는 초록색 점멸
@@ -1510,6 +1553,7 @@ void StartDefaultTask(void const * argument)
 				break;
 			case STATE_DELAY_WAIT:
 				// 쿨다운 시 교차 점멸
+				o_val = 255;
 				if(HAL_GetTick() % 1000 < 500) { r_val = 255; g_val = 0; }
 				else                           { r_val = 0;   g_val = 255; }
 				break;
@@ -1669,13 +1713,21 @@ void TimerTask(void const * argument)
 				{
 					deltaHighCnt++;
 					htState = STATE_DETECT;
-					if(deltaHighCnt >= (DFGRegister[CHECK_TIME] * 10)) // 유지 시간 충족 시
+					if(deltaHighCnt >= (DFGRegister[CHECK_TIME])) // 유지 시간 충족 시
 					{
 						heatTrigger = 2; // 가열 원인: TRIGGER_DELTA
-						htState = STATE_HEAT_1ST;
-						heater_cnt1 = 0;
 						deltaHighCnt = 0;
-						Heater_START(DFGRegister[HEAT_PWR1]);
+						if (DFGRegister[PRE_DELAY_TIME] > 0)
+						{
+							htState = STATE_PRE_DELAY;
+							preDelayCnt = 0;
+						}
+						else
+						{
+							htState = STATE_HEAT_1ST;
+							heater_cnt1 = 0;
+							Heater_START(DFGRegister[HEAT_PWR1]);
+						}
 						break; // 델타 감지로 진입했으므로 인터벌 체크 생략
 					}
 				}
@@ -1690,10 +1742,18 @@ void TimerTask(void const * argument)
 				if (intervalCnt >= (DFGRegister[INTERVAL_TIME] * 600)) // 분 단위 (1분 = 600틱)
 				{
 					heatTrigger = 1; // 가열 원인: TRIGGER_INTERVAL
-					htState = STATE_HEAT_1ST;
-					heater_cnt1 = 0;
 					intervalCnt = 0;
-					Heater_START(DFGRegister[HEAT_PWR1]);
+					if (DFGRegister[PRE_DELAY_TIME] > 0)
+					{
+						htState = STATE_PRE_DELAY;
+						preDelayCnt = 0;
+					}
+					else
+					{
+						htState = STATE_HEAT_1ST;
+						heater_cnt1 = 0;
+						Heater_START(DFGRegister[HEAT_PWR1]);
+					}
 				}
 				break;
 
@@ -1726,12 +1786,21 @@ void TimerTask(void const * argument)
 				}
 				break;
 
+			case STATE_PRE_DELAY: // 가열 전 프리딜레이
+				preDelayCnt++;
+				if (preDelayCnt >= (DFGRegister[PRE_DELAY_TIME] * 10))
+				{
+					htState = STATE_HEAT_1ST;
+					heater_cnt1 = 0;
+					Heater_START(DFGRegister[HEAT_PWR1]);
+				}
+				break;
+
 			case STATE_DELAY_WAIT: // 딜레이(쿨다운) 타임
 				DelayCnt++;
 				if (DelayCnt >= (DFGRegister[DELAY_TIME] * 10))
 				{
 					DelayCnt = 0;
-
 					// ★ 가열 원인에 따른 복귀 지점 분기 처리
 					if (heatTrigger == 1) // TRIGGER_INTERVAL 이었던 경우
 					{

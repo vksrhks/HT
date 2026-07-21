@@ -674,7 +674,7 @@ uint32_t USB_ReadDevAllOutEpInterrupt(USB_TypeDef *USBx)
   return (0);
 }
 
-/**
+/**.
   * @brief  USB_ReadDevAllInEpInterrupt: return the USB device IN endpoints interrupt status
   * @param  USBx : Selected device
   * @retval HAL status`
